@@ -1,0 +1,9 @@
+.gradle/
+.local/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+device-check.png
