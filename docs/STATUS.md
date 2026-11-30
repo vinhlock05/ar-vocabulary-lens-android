@@ -1,4 +1,15 @@
-# Trạng thái bản đầu — 18/09/2026
+# Trạng thái — cập nhật 28/11/2026
+
+## Bản v2 cho seminar — 28/11/2026
+
+- **Tương tác mới:** chạm khung nhận diện → thẻ tự neo trên mặt bàn trước vật (hit-test ngay dưới khung, rồi sát mép dưới). Chạm lại cùng từ → thẻ dời chỗ, không nhân bản.
+- **Thẻ từ vựng:** từ + phiên âm IPA (Anh-Anh) + nghĩa tiếng Việt cho 5 vật.
+- **Giao diện trình chiếu** theo style slide: dải 4 bước TRACKING → MẶT PHẲNG → NHẬN DIỆN → ANCHOR, câu gợi ý bước tiếp theo, lý do mất tracking bằng tiếng Việt; số đo ẩn sau "ⓘ CHI TIẾT".
+- **Tăng tốc tiền xử lý ảnh** (chép plane ra mảng, không giảm độ phân giải): đo nhanh trên cùng máy, ~10 giây mỗi lần, máy đang sạc — tiền xử lý ~170 ms → ~20 ms; kết quả/giây ~3,9 → ~6; tuổi frame ~120 ms. Chưa phải số chính thức: chờ lượt chạy 10 phút (`tools/record_metrics.ps1`).
+- Log `ARVL_METRICS` mỗi giây phục vụ đo; checklist nghiệm thu ở [NGHIEM_THU_DEMO_CUOI.md](NGHIEM_THU_DEMO_CUOI.md); hướng dẫn đọc code ở [DOC_HIEU_SOURCE.md](DOC_HIEU_SOURCE.md).
+- `build.ps1`: build + 15/15 unit test + lint đạt. Đã cài và mở trên máy `2511FPC34G` (Android 16): không crash, giao diện hiển thị đúng. **Chưa chạy đủ các cổng nghiệm thu** (kịch bản ×3, 5×10, 10 phút).
+
+## Lịch sử — bản đầu 18/09/2026
 
 ## Thử trên điện thoại — 31/10/2026
 

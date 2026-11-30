@@ -10,6 +10,7 @@ import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -24,7 +25,7 @@ class FrameDetector(context: Context, private val onResult: (DetectionBatch) -> 
     private val stabilizer = DetectionStabilizer()
     private var stabilizerGeneration = -1
     private data class Request(val image: MPImage, val mapping: ImageMapping,
-        val capturedAt: Long, val startedAt: Long, val generation: Int)
+        val capturedAt: Long, val startedAt: Long, val generation: Int, val prepMs: Long)
 
     init {
         worker.execute {
@@ -52,7 +53,7 @@ class FrameDetector(context: Context, private val onResult: (DetectionBatch) -> 
                                     stabilizerGeneration = request.generation
                                 }
                                 val batch = DetectionBatch(stabilizer.update(detections,request.capturedAt),
-                                    request.capturedAt, now-request.startedAt)
+                                    request.capturedAt, now-request.startedAt, request.prepMs)
                                 onResult(batch)
                             }
                         } finally { finishRequest() }
@@ -78,6 +79,7 @@ class FrameDetector(context: Context, private val onResult: (DetectionBatch) -> 
         val submittedGeneration = generation
         worker.execute {
             try {
+                val prepStarted = SystemClock.uptimeMillis()
                 val bitmap = image.use { cameraImage ->
                     if (!active || submittedGeneration != generation) return@use null
                     yuvToBitmap(cameraImage)
@@ -89,7 +91,8 @@ class FrameDetector(context: Context, private val onResult: (DetectionBatch) -> 
                         .also { if (it !== bitmap) bitmap.recycle() }
                 }
                 val mpImage = BitmapImageBuilder(upright).build()
-                pending = Request(mpImage,mapping,capturedAt,SystemClock.uptimeMillis(),submittedGeneration)
+                val startedAt = SystemClock.uptimeMillis()
+                pending = Request(mpImage,mapping,capturedAt,startedAt,submittedGeneration,startedAt-prepStarted)
                 detector!!.detectAsync(mpImage,capturedAt)
             } catch (e: Exception) {
                 // Image.use has closed the CPU image, including when conversion fails.
@@ -111,23 +114,29 @@ class FrameDetector(context: Context, private val onResult: (DetectionBatch) -> 
         worker.shutdown()
     }
 
+    // Reused across frames: only the single worker thread touches them.
+    private var yBytes = ByteArray(0)
+    private var uBytes = ByteArray(0)
+    private var vBytes = ByteArray(0)
+    private var pixels = IntArray(0)
+
     private fun yuvToBitmap(image: Image): Bitmap {
-        val width = image.width
-        val height = image.height
-        val y = image.planes[0]; val u = image.planes[1]; val v = image.planes[2]
-        val yb = y.buffer; val ub = u.buffer; val vb = v.buffer
-        val yBase = yb.position(); val uBase = ub.position(); val vBase = vb.position()
-        val pixels = IntArray(width*height)
-        for (row in 0 until height) for (col in 0 until width) {
-            val yy = (yb.get(yBase+row*y.rowStride+col*y.pixelStride).toInt() and 255)-16
-            val uu = (ub.get(uBase+(row/2)*u.rowStride+(col/2)*u.pixelStride).toInt() and 255)-128
-            val vv = (vb.get(vBase+(row/2)*v.rowStride+(col/2)*v.pixelStride).toInt() and 255)-128
-            val luminance = 298*yy.coerceAtLeast(0)
-            val r = ((luminance+409*vv+128) shr 8).coerceIn(0,255)
-            val g = ((luminance-100*uu-208*vv+128) shr 8).coerceIn(0,255)
-            val b = ((luminance+516*uu+128) shr 8).coerceIn(0,255)
-            pixels[row*width+col] = (255 shl 24) or (r shl 16) or (g shl 8) or b
-        }
-        return Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        val (y, u, v) = image.planes
+        yBytes = copyPlane(y.buffer, yBytes)
+        uBytes = copyPlane(u.buffer, uBytes)
+        vBytes = copyPlane(v.buffer, vBytes)
+        val count = image.width * image.height
+        if (pixels.size != count) pixels = IntArray(count)
+        yuv420ToArgb(YuvPlanes(image.width, image.height, yBytes, y.rowStride, y.pixelStride,
+            uBytes, vBytes, u.rowStride, u.pixelStride), pixels)
+        return Bitmap.createBitmap(pixels, image.width, image.height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Bulk-copies a plane from its current position; reuses [reuse] when the size matches. */
+    private fun copyPlane(buffer: ByteBuffer, reuse: ByteArray): ByteArray {
+        val source = buffer.duplicate()
+        val out = if (reuse.size == source.remaining()) reuse else ByteArray(source.remaining())
+        source.get(out)
+        return out
     }
 }

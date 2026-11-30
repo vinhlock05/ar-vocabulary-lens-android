@@ -20,10 +20,14 @@ class ArRenderer(private val detector: FrameDetector, private val displayRotatio
     private val commands = ConcurrentLinkedQueue<Command>()
     private val anchors = mutableListOf<Pair<String,Anchor>>()
     private sealed interface Command {
-        data class Place(val word: String,val x: Float,val y: Float): Command
+        /** Tries each screen point in order; [atObject] means points came from a detection box. */
+        data class Place(val word: String,val points: List<Pair<Float,Float>>,val atObject: Boolean): Command
         data object Clear: Command
     }
-    fun place(word: String,x: Float,y: Float) { commands.add(Command.Place(word,x,y)) }
+    fun place(word: String,x: Float,y: Float) { commands.add(Command.Place(word,listOf(x to y),false)) }
+    fun placeAtObject(word: String,points: List<Pair<Float,Float>>) {
+        commands.add(Command.Place(word,points,true))
+    }
     fun clear() { commands.add(Command.Clear) }
     fun releaseAnchors() { anchors.forEach { it.second.detach() }; anchors.clear(); commands.clear() }
 
@@ -49,12 +53,16 @@ class ArRenderer(private val detector: FrameDetector, private val displayRotatio
                 when (val command=commands.poll() ?: break) {
                     Command.Clear -> releaseAnchors()
                     is Command.Place -> {
-                        val hit = if (tracking) planeHit(frame,command.x,command.y) else null
+                        val hit = if (tracking) command.points.firstNotNullOfOrNull { (x,y) -> planeHit(frame,x,y) } else null
+                        val where = if (command.atObject) "dưới vật" else "tại điểm chạm"
                         if (hit != null) {
-                            if (anchors.size >= 8) anchors.removeAt(0).second.detach()
+                            // One card per word: re-tapping moves it instead of stacking duplicates.
+                            anchors.filter { it.first == command.word }.forEach { it.second.detach() }
+                            anchors.removeAll { it.first == command.word }
+                            if (anchors.size >= MAX_ANCHORS) anchors.removeAt(0).second.detach()
                             anchors.add(command.word to hit.createAnchor())
-                            onMessage("Đã đặt '${command.word}' · thẻ neo tại mặt bàn")
-                        } else onMessage("Chưa thấy mặt bàn tại điểm chạm. Lia máy chậm rồi thử lại.")
+                            onMessage("Đã neo '${command.word}' $where · thẻ đứng yên trên mặt bàn")
+                        } else onMessage("Chưa thấy mặt bàn $where. Lia máy chậm quanh vật rồi chạm lại.")
                     }
                 }
             }
@@ -80,12 +88,12 @@ class ArRenderer(private val detector: FrameDetector, private val displayRotatio
                     it.trackingState == TrackingState.TRACKING && it.type == Plane.Type.HORIZONTAL_UPWARD_FACING
                 }
                 val message = when {
-                    !tracking -> "Lia máy chậm để AR định vị · ${camera.trackingFailureReason}"
-                    planeCount == 0 -> "Đang tìm mặt bàn · lia camera chậm qua bề mặt có họa tiết"
-                    else -> "AR đang theo dõi · $planeCount mặt phẳng · ${anchors.size}/8 thẻ"
+                    !tracking -> trackingHint(camera.trackingFailureReason)
+                    planeCount == 0 -> "Đang tìm mặt bàn"
+                    else -> "AR đang theo dõi · $planeCount mặt phẳng"
                 }
                 onScene(SceneState(message,tracking,canPlace,
-                    if (tracking) projectLabels(camera) else emptyList(),anchors.size))
+                    if (tracking) projectLabels(camera) else emptyList(),anchors.size,planeCount))
                 lastUiAt=now
             }
         } catch (e: Exception) {
@@ -108,12 +116,16 @@ class ArRenderer(private val detector: FrameDetector, private val displayRotatio
             if (anchor.trackingState != TrackingState.TRACKING) return@mapNotNull null
             val p=anchor.pose
             val clip=FloatArray(4)
-            Matrix.multiplyMV(clip,0,vp,0,floatArrayOf(p.tx(),p.ty()+0.06f,p.tz(),1f),0)
+            Matrix.multiplyMV(clip,0,vp,0,floatArrayOf(p.tx(),p.ty(),p.tz(),1f),0)
             if (clip[3] <= 0f || clip[2] < -clip[3] || clip[2] > clip[3]) return@mapNotNull null
             val x=(clip[0]/clip[3]+1f)*width/2f
             val y=(1f-clip[1]/clip[3])*height/2f
             if (x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) return@mapNotNull null
-            WorldLabel(word,x,y,(height*projection[5]*0.035f/(2f*clip[3])).coerceIn(18f,70f))
+            WorldLabel(vocabularyFor(word),x,y,(height*projection[5]*0.035f/(2f*clip[3])).coerceIn(18f,70f))
         }
+    }
+
+    companion object {
+        const val MAX_ANCHORS = 8
     }
 }

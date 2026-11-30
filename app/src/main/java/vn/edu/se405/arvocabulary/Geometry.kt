@@ -14,6 +14,16 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
     fun blend(next: Box, weight: Float = 0.65f) = Box(
         left + (next.left-left)*weight, top + (next.top-top)*weight,
         right + (next.right-right)*weight, bottom + (next.bottom-bottom)*weight)
+
+    /**
+     * Screen points to hit-test when anchoring a card at a detected object, best first:
+     * the table just in front of the object, then just inside its bottom edge.
+     */
+    fun placementPoints(gapPx: Float, viewHeight: Float): List<Pair<Float, Float>> {
+        val centerX = (left + right) / 2f
+        return listOf(centerX to bottom + gapPx, centerX to bottom - (bottom - top) * 0.08f)
+            .filter { it.second in 0f..viewHeight }
+    }
 }
 
 /** Maps detector coordinates in the rotated bitmap back to raw CPU pixels, then to AR view. */
@@ -38,10 +48,13 @@ data class ImageMapping(val width: Int, val height: Int, val rotation: Int, val 
 }
 
 data class Detection(val word: String, val score: Float, val box: Box)
-data class DetectionBatch(val items: List<Detection>, val capturedAt: Long, val inferenceMs: Long)
-data class WorldLabel(val word: String, val x: Float, val y: Float, val sizePx: Float)
+/** [prepMs]: YUV → bitmap + rotation; [inferenceMs]: MediaPipe call to callback. */
+data class DetectionBatch(val items: List<Detection>, val capturedAt: Long, val inferenceMs: Long, val prepMs: Long = 0)
+/** [x],[y]: the anchor point on the table, projected to the screen. */
+data class WorldLabel(val entry: VocabularyEntry, val x: Float, val y: Float, val sizePx: Float)
 data class SceneState(val message: String, val tracking: Boolean = false,
-    val canPlace: Boolean = false, val labels: List<WorldLabel> = emptyList(), val anchorCount: Int = 0)
+    val canPlace: Boolean = false, val labels: List<WorldLabel> = emptyList(), val anchorCount: Int = 0,
+    val planeCount: Int = 0)
 
 /** Conservative smoothing within one class; does not claim persistent object identity. */
 fun smoothDetections(previous: List<Detection>, current: List<Detection>): List<Detection> {
