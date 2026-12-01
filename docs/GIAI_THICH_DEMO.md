@@ -89,7 +89,7 @@ Những thứ demo **không** dùng: không có máy chủ, không gọi API m�
 | **`onResume`** | Chưa có quyền camera thì xin quyền; có rồi thì gọi `startAr` |
 | **`startAr`** | Tạo hoặc lấy lại phiên ARCore, `resume()`, bật detector và vùng vẽ OpenGL. Bắt các lỗi máy không hỗ trợ, chưa cài ARCore, camera bận và báo bằng tiếng Việt |
 | **`createSession`** | Gọi `ArCoreApk.requestInstall`, tạo `Session`, cấu hình tìm mặt phẳng ngang, lấy nét tự động, lấy ảnh mới nhất; đọc góc gắn cảm biến camera |
-| **`placeAt`** | Khi chạm khung xanh: tính điểm cần thử dưới vật (`placementPoints`) rồi gửi lệnh đặt thẻ xuống renderer |
+| **`placeAt`** | Khi chạm khung xanh: tính các điểm cần thử ở chân vật (`Box.placement`) rồi gửi lệnh đặt thẻ xuống renderer |
 | `placeWord` | Chạm vào chip tên vật ở thanh dưới: tìm khung đang thấy của vật đó rồi gọi `placeAt` |
 | `toggleManual` | Bật/tắt chế độ đặt thủ công (chạm lên mặt bàn ở bất kỳ đâu) |
 | `clearCards` | Xóa hết thẻ |
@@ -105,7 +105,10 @@ Những thứ demo **không** dùng: không có máy chủ, không gọi API m�
 | Hàm | Làm gì |
 |---|---|
 | **`onDrawFrame`** | Chạy mỗi khung hình: cập nhật ARCore, vẽ ảnh camera, xử lý lệnh đặt/xóa thẻ, gửi ảnh cho AI (≥ 150 ms một lần, khi AI rảnh), gửi trạng thái lên giao diện (khoảng 33 ms một lần) |
-| **`planeHit`** | Bắn tia tại một điểm trên màn hình, chỉ nhận kết quả nằm trên mặt phẳng ngang đang được theo dõi và nằm trong vùng bàn đã quét |
+| **`planeHit`** | Bắn tia tại một điểm trên màn hình, chỉ nhận kết quả trên mặt phẳng ngang đang được theo dõi: ưu tiên điểm trong vùng bàn đã quét, nếu không có thì nhận điểm lố ra tối đa 10 cm (`nearPolygon`) |
+| **`updatePending`**, **`tryPlace`** | Giữ lệnh đặt thẻ và thử lại ở mỗi khung hình trong 1,5 giây; đặt được thì báo "Đã neo", hết giờ thì báo "Chưa thấy mặt bàn" |
+| **`anchorUnderObject`** | Đo bề rộng vật bằng 2 tia ở mép dưới trái, phải rồi neo thẻ ở tâm đáy vật thay vì mép trước |
+| `dropLostAnchors` | Xóa anchor ARCore đã bỏ hẳn (`STOPPED`) và báo người dùng chạm lại |
 | **`projectLabels`** | Chiếu vị trí 3D của từng anchor ra pixel trên màn hình, tính cỡ chữ thẻ theo khoảng cách |
 | `place`, **`placeAtObject`**, `clear` | Được gọi từ luồng UI: chỉ bỏ lệnh vào hàng đợi, vì ARCore phải được gọi trên luồng GL |
 | `releaseAnchors` | Bỏ theo dõi mọi anchor |
@@ -142,7 +145,9 @@ Những thứ demo **không** dùng: không có máy chủ, không gọi API m�
 | Hàm / kiểu | Làm gì |
 |---|---|
 | `Box.contains`, `Box.iou`, `Box.blend` | Điểm có nằm trong khung không; độ chồng lấn giữa hai khung; trộn hai khung để làm mượt |
-| **`Box.placementPoints`** | Hai điểm thử để đặt thẻ: ngay dưới đáy khung 24 dp, rồi sát mép dưới bên trong khung |
+| **`Box.placement`** | 5 điểm thử để đặt thẻ (mép dưới khung, mặt bàn trước khung 24 dp, hơi lùi vào trong, mép dưới lệch trái, phải) và 2 điểm đo bề rộng vật |
+| **`footprintCenter`** | Dời điểm ở mép trước chân vật vào tâm đáy: thêm nửa bề rộng theo hướng ra xa camera, tối đa 10 cm |
+| `distanceOutsidePolygon` | Khoảng cách từ một điểm tới vùng bàn đã quét (0 nếu nằm trong) |
 | **`ImageMapping.point`**, `ImageMapping.box` | Đổi một điểm / một khung từ ảnh đã xoay của AI sang tọa độ màn hình |
 | **`DetectionStabilizer.update`**, `reset` | Ghép khung mới với khung cũ cùng nhãn, làm mượt, giữ khung tối đa 350 ms khi AI lỡ một lần |
 | `smoothDetections` | Bản làm mượt cũ, không giữ khung qua các lần lỡ. Hiện chỉ còn được test gọi; app dùng `DetectionStabilizer` |
@@ -189,10 +194,10 @@ Những thứ demo **không** dùng: không có máy chủ, không gọi API m�
 | **Kiến trúc CPU** | `arm64-v8a` (điện thoại thật), `x86_64` (máy ảo) | MediaPipe có phần lõi viết bằng C++; chỉ đóng gói 2 kiến trúc này cho APK nhẹ hơn |
 | **Đồ họa** | OpenGL ES 2.0 + Android Canvas | OpenGL cho ảnh camera (nhanh, chạy trên GPU), Canvas cho chữ và khung (dễ viết) |
 | **Build** | Gradle 8.13, Android Gradle Plugin 8.9.2, JDK 17 | Bộ build chuẩn của Android. Phiên bản được ghim cố định để build lại ra đúng kết quả |
-| **Script build** | `build.ps1` (PowerShell) | Kiểm tra mã SHA-256 của mô hình và Gradle Wrapper, rồi chạy `assembleDebug` (ra APK), `testDebugUnitTest` (15 test), `lintDebug` (soát lỗi). Chạy được cả khi đường dẫn thư mục có dấu tiếng Việt |
+| **Script build** | `build.ps1` (PowerShell) | Kiểm tra mã SHA-256 của mô hình và Gradle Wrapper, rồi chạy `assembleDebug` (ra APK), `testDebugUnitTest` (23 test), `lintDebug` (soát lỗi). Chạy được cả khi đường dẫn thư mục có dấu tiếng Việt |
 | **Cài lên máy** | `adb install app-debug.apk` qua cáp USB | Không cần đưa lên Play Store |
 | **Yêu cầu trên máy** | Google Play Services for AR | Manifest khai báo ARCore là bắt buộc; app tự mời cài nếu máy chưa có |
-| **Kiểm thử** | JUnit 4 (15 test) + checklist trên máy thật | Test cho phần logic thuần (tọa độ, làm mượt, từ điển, câu báo lỗi, dải 4 bước, đổi YUV). Phần cần camera thật thì kiểm bằng checklist [DEVICE_TEST.md](DEVICE_TEST.md) |
+| **Kiểm thử** | JUnit 4 (23 test) + checklist trên máy thật | Test cho phần logic thuần (tọa độ, làm mượt, từ điển, câu báo lỗi, dải 4 bước, đổi YUV). Phần cần camera thật thì kiểm bằng checklist [DEVICE_TEST.md](DEVICE_TEST.md) |
 
 Một chi tiết build hay bị hỏi: `androidResources { noCompress += "tflite" }`. Android mặc định nén file trong APK. MediaPipe cần đọc file mô hình trực tiếp từ APK, nên file `.tflite` phải để nguyên, không nén.
 
@@ -228,11 +233,14 @@ Mô hình **không được nhóm huấn luyện lại**. Đây là mô hình c�
 
 Đây là ý quan trọng nhất của demo. Khung "cup" chỉ là hình chữ nhật trên màn hình, chưa có độ sâu. Muốn đặt thẻ **cạnh cái cốc trên mặt bàn thật**, app làm như sau:
 
-1. Lấy điểm **ngay dưới đáy khung**, cách 24 dp: đó là mặt bàn ngay trước chân cốc. Điểm dự phòng là điểm sát mép dưới bên trong khung (`Box.placementPoints`).
-2. **Hit-test** tại điểm đó: bắn một tia từ camera qua điểm trên màn hình, tìm chỗ tia cắt mặt bàn. Kết quả là một vị trí 3D thật.
-3. **Tạo anchor** tại vị trí đó. ARCore sẽ giữ điểm này cố định trong không gian, và tự chỉnh lại khi hiểu cảnh tốt hơn.
+1. Lấy điểm **ở mép dưới của khung**: đó là chỗ chân cốc chạm mặt bàn. Nếu điểm này hỏng thì thử lần lượt mặt bàn ngay trước khung (24 dp), điểm hơi lùi vào trong khung, rồi mép dưới lệch trái và lệch phải (`Box.placement`).
+2. **Hit-test** tại điểm đó: bắn một tia từ camera qua điểm trên màn hình, tìm chỗ tia cắt mặt bàn. Kết quả là một vị trí 3D thật, nằm ở **mép trước** chân cốc.
+3. **Dời vào tâm đáy cốc.** Bắn thêm 2 tia ở mép dưới bên trái và bên phải để đo bề rộng cốc trên mặt bàn (tính bằng mét). Sau đó dời điểm vào trong, theo hướng ra xa camera, thêm nửa bề rộng, tối đa 10 cm (`footprintCenter`).
+4. **Tạo anchor** tại tâm đáy đó. ARCore sẽ giữ điểm này cố định trong không gian, và tự chỉnh lại khi hiểu cảnh tốt hơn.
 
 Vì sao không bắn tia vào **giữa** khung? Vì giữa khung là thân cái cốc. Tia đi qua đó sẽ xuyên ra sau cốc và chạm mặt bàn ở **phía sau** cái cốc, nên thẻ bị đặt lùi ra sau. Chân cốc mới là chỗ cốc chạm bàn, nên điểm ở đó có độ sâu đúng.
+
+Vì sao phải dời vào tâm đáy? Nếu neo ở mép trước, chấm vàng nằm **trước** cốc khi nhìn từ chỗ đặt. Đi vòng ra sau thì chấm đó lại nằm **sau** cốc, nên người xem thấy thẻ như "đổi chỗ" so với cái cốc, dù anchor không hề trôi. Neo ở tâm đáy thì nhìn từ phía nào thẻ cũng ở ngay dưới cốc.
 
 ### Ý 5 · Vẽ thẻ đúng chỗ ở mọi khung hình
 
@@ -266,8 +274,8 @@ sequenceDiagram
     AI->>AI: YUV → ARGB, xoay thẳng, detectAsync
     AI->>UI: DetectionBatch (khung đã đổi sang tọa độ màn hình)
     UI->>UI: vẽ khung xanh "cup 87%"
-    UI->>GL: người dùng chạm khung → placeAtObject(word, points)
-    GL->>GL: hit-test tại points → createAnchor()
+    UI->>GL: người dùng chạm khung → placeAtObject(word, placement)
+    GL->>GL: hit-test tại points (thử lại ≤ 1,5 s) → anchor ở tâm đáy vật
     GL->>UI: SceneState (vị trí thẻ đã chiếu ra màn hình)
     UI->>UI: vẽ chấm vàng + thẻ "cup /kʌp/ · cái cốc"
 ```
@@ -294,7 +302,7 @@ created.configure(Config(created).apply {
 
 ### Bước 2 · Mỗi khung hình trên luồng GL
 
-[ArRenderer.kt · `onDrawFrame`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L41)
+[ArRenderer.kt · `onDrawFrame`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L44)
 
 ```kotlin
 current.setDisplayGeometry(rotation, width, height)   // cho ARCore biết kích thước, chiều màn hình
@@ -308,7 +316,7 @@ val tracking = frame.camera.trackingState == TrackingState.TRACKING
 
 ### Bước 3 · Gửi một ảnh cho AI
 
-[ArRenderer.kt#L70–L84](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L70)
+[ArRenderer.kt#L67–L81](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L67)
 
 ```kotlin
 if (tracking && now - lastDetectionAt >= 150 && detector.reserve()) {
@@ -369,43 +377,51 @@ override fun onTouchEvent(event: MotionEvent): Boolean {
 }
 ```
 
-[MainActivity.kt · `placeAt`](../app/src/main/java/vn/edu/se405/arvocabulary/MainActivity.kt#L64) tính các điểm cần thử bằng [`Box.placementPoints`](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L22), rồi gửi lệnh xuống renderer:
+[MainActivity.kt · `placeAt`](../app/src/main/java/vn/edu/se405/arvocabulary/MainActivity.kt#L64) tính các điểm cần thử bằng [`Box.placement`](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L24), rồi gửi lệnh xuống renderer:
 
 ```kotlin
-renderer.placeAtObject(word, box.placementPoints(dp(24f), hud.overlay.height.toFloat()))
+renderer.placeAtObject(word, box.placement(dp(24f), hud.overlay.height.toFloat()))
 ```
 
-Lệnh đi qua một `ConcurrentLinkedQueue`, vì luồng UI không được gọi ARCore trực tiếp: mọi lệnh ARCore phải chạy trên luồng GL.
+`placement` trả về 5 điểm thử theo thứ tự ưu tiên (`front`), cùng 2 điểm ở mép dưới bên trái và bên phải để đo bề rộng vật. Lệnh đi qua một `ConcurrentLinkedQueue`, vì luồng UI không được gọi ARCore trực tiếp: mọi lệnh ARCore phải chạy trên luồng GL.
 
-### Bước 6 · Hit-test và tạo anchor (luồng GL, khung hình kế tiếp)
+### Bước 6 · Hit-test và tạo anchor (luồng GL, thử lại tối đa 1,5 giây)
 
-[ArRenderer.kt#L52–L68](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L52) và [`planeHit`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L104)
+[ArRenderer.kt · `updatePending`, `tryPlace`, `anchorUnderObject`, `planeHit`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L107)
 
 ```kotlin
-val hit = command.points.firstNotNullOfOrNull { (x, y) -> planeHit(frame, x, y) }
-if (hit != null) {
+// Mỗi khung hình: thử đặt lại các lệnh đang chờ, tối đa PLACE_RETRY_MS = 1500 ms
+tracking && tryPlace(frame, item.command) -> "Đã neo 'cup' dưới vật · thẻ đứng yên trên mặt bàn"
+now >= item.until                        -> "Chưa thấy mặt bàn dưới vật. Lia máy chậm quanh vật rồi chạm lại."
+!item.announced                          -> "Đang tìm mặt bàn dưới vật · giữ máy và lia chậm"
+
+private fun tryPlace(frame: Frame, command: Command.Place): Boolean {
+    val hit = command.points.firstNotNullOfOrNull { (x, y) -> planeHit(frame, x, y) } ?: return false
+    val anchor = command.placement?.let { anchorUnderObject(frame, hit, it) } ?: hit.createAnchor()
     anchors.filter { it.first == command.word }.forEach { it.second.detach() }  // mỗi từ chỉ 1 thẻ
     anchors.removeAll { it.first == command.word }
     if (anchors.size >= MAX_ANCHORS) anchors.removeAt(0).second.detach()        // tối đa 8 thẻ
-    anchors.add(command.word to hit.createAnchor())
+    anchors.add(command.word to anchor)
+    return true
 }
 
-private fun planeHit(frame: Frame, x: Float, y: Float) = frame.hitTest(x, y).firstOrNull {
-    val plane = it.trackable as? Plane
-    plane != null && plane.trackingState == TrackingState.TRACKING &&
-        plane.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-        plane.isPoseInPolygon(it.hitPose)        // điểm phải nằm trong vùng bàn ARCore đã thấy thật
+private fun planeHit(frame: Frame, x: Float, y: Float): HitResult? {
+    val hits = frame.hitTest(x, y).filter { /* plane ngang hướng lên, đang TRACKING */ }
+    return hits.firstOrNull { (it.trackable as Plane).isPoseInPolygon(it.hitPose) }   // trong vùng đã quét
+        ?: hits.firstOrNull { nearPolygon(it.trackable as Plane, it.hitPose) }        // hoặc lố ra ≤ 10 cm
 }
 ```
 
-- `isPoseInPolygon` loại các điểm nằm ngoài phần bàn ARCore đã quét. Thiếu điều kiện này, thẻ có thể bị đặt "giữa không trung" trên phần kéo dài tưởng tượng của mặt bàn.
-- Chạm lại cùng một từ thì **thẻ dời sang chỗ mới**, không sinh thêm thẻ trùng. Đây là bước "chạm cốc ở chỗ mới" trong kịch bản.
-- Anchor cũ được `detach()` để ARCore thôi theo dõi nó, vì mỗi anchor đều tốn tài nguyên.
-- Không tìm thấy mặt bàn tại các điểm thử thì app báo: "Chưa thấy mặt bàn dưới vật. Lia máy chậm quanh vật rồi chạm lại."
+- **Thử lại 1,5 giây.** Chỗ ngay dưới cái cốc thường là phần bàn ARCore thấy sau cùng, vì bị chính cái cốc che. Bản trước chỉ thử đúng một khung hình nên hay báo "chưa thấy mặt bàn". Bây giờ lệnh được giữ lại và thử ở mỗi khung hình. Trong lúc chờ, app báo "Đang tìm mặt bàn…".
+- **Lề 10 cm.** `isPoseInPolygon` chỉ nhận điểm nằm trong phần bàn đã quét. Nếu không có điểm nào như vậy, app nhận thêm điểm lố ra ngoài mép vùng đã quét tối đa 10 cm (`distanceOutsidePolygon`). Mặt bàn phẳng nên phần nối dài ngắn này vẫn đúng độ cao. Giới hạn 10 cm để không đặt thẻ "giữa không trung" ngoài mép bàn.
+- **Tâm đáy vật** (`anchorUnderObject`): bắn 2 tia ở mép dưới trái và phải, cả hai chỉ nhận đúng mặt phẳng vừa trúng, để đo bề rộng vật. Bề rộng hợp lý (2 cm–1 m) thì dời điểm vào tâm đáy bằng `footprintCenter`, rồi `plane.createAnchor(...)`. Đo không được thì giữ anchor ở mép trước như cũ.
+- **Không có đặt ước lượng.** App không dùng Instant Placement, cũng không đoán khoảng cách cố định kiểu "0,6 m trước camera". Chỉ khi tia trúng mặt phẳng thật mới tạo anchor. Nhờ vậy thẻ không bị đặt sai độ sâu rồi trôi khi đi quanh.
+- Chạm lại cùng một từ thì **thẻ dời sang chỗ mới**, không sinh thêm thẻ trùng. Anchor cũ được `detach()` để ARCore thôi theo dõi nó.
+- **Mất tracking không làm mất thẻ.** Khi camera mất dấu, thẻ tạm ẩn và thanh trạng thái báo thêm "· thẻ vẫn được giữ". Tracking ổn lại thì thẻ hiện lại đúng chỗ cũ. Chỉ khi ARCore bỏ hẳn một anchor (`STOPPED`), app mới xóa nó và báo "Mất thẻ 'cup'. Chạm lại vật để neo lại." (`dropLostAnchors`).
 
 ### Bước 7 · Chiếu anchor ra màn hình và vẽ thẻ
 
-[ArRenderer.kt · `projectLabels`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L111) chạy khoảng 33 ms một lần, rồi gửi `SceneState` lên UI. `DetectionOverlay.drawCard` vẽ chấm vàng trên bàn, đường nối và tấm thẻ gồm từ, phiên âm và nghĩa (lấy từ `vocabularyFor`). Cùng lúc, `Hud.showScene` cập nhật dải 4 bước TRACKING → MẶT PHẲNG → NHẬN DIỆN → ANCHOR theo `pipelineState`, kèm câu gợi ý bước tiếp theo.
+[ArRenderer.kt · `projectLabels`](../app/src/main/java/vn/edu/se405/arvocabulary/ArRenderer.kt#L190) chạy khoảng 33 ms một lần, rồi gửi `SceneState` lên UI. `DetectionOverlay.drawCard` vẽ chấm vàng trên bàn, đường nối và tấm thẻ gồm từ, phiên âm và nghĩa (lấy từ `vocabularyFor`). Cùng lúc, `Hud.showScene` cập nhật dải 4 bước TRACKING → MẶT PHẲNG → NHẬN DIỆN → ANCHOR theo `pipelineState`, kèm câu gợi ý bước tiếp theo.
 
 ---
 
@@ -413,7 +429,7 @@ private fun planeHit(frame: Frame, x: Float, y: Float) = frame.hitTest(x, y).fir
 
 ### 6.1 Đổi khung của AI về tọa độ màn hình (`ImageMapping.point`)
 
-AI trả khung theo pixel của **ảnh đã xoay** (ví dụ 480×640). Màn hình lại có kích thước khác, và ảnh camera hiển thị đã bị cắt cho vừa màn hình. Code đổi qua 2 bước ([Geometry.kt#L30](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L30)):
+AI trả khung theo pixel của **ảnh đã xoay** (ví dụ 480×640). Màn hình lại có kích thước khác, và ảnh camera hiển thị đã bị cắt cho vừa màn hình. Code đổi qua 2 bước ([Geometry.kt#L86](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L86)):
 
 1. **Bỏ phép xoay**, đưa điểm về pixel của ảnh thô. Ví dụ với xoay 90°: `(x, y) → (y, height − x)`.
 2. **Nội suy theo 3 góc**. Đặt `u = x / width`, `v = y / height` (từ 0 đến 1). Biết vị trí trên màn hình của góc trên-trái O, góc trên-phải A và góc dưới-trái B (chính là `basis` mà ARCore tính ở bước 3), thì:
@@ -439,7 +455,7 @@ y_màn_hình = (1 − clip.y / clip.w) × height / 2  // trục y của màn hì
 
 ### 6.3 Làm mượt khung (`DetectionStabilizer`)
 
-Mô hình chạy trên từng ảnh riêng lẻ, nên khung hay rung, và thỉnh thoảng có một lần bị mất. Bộ làm mượt ([Geometry.kt#L73](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L73)) xử lý như sau:
+Mô hình chạy trên từng ảnh riêng lẻ, nên khung hay rung, và thỉnh thoảng có một lần bị mất. Bộ làm mượt ([Geometry.kt#L128](../app/src/main/java/vn/edu/se405/arvocabulary/Geometry.kt#L128)) xử lý như sau:
 
 - Ghép khung mới với khung cũ **cùng nhãn** có độ chồng lấn **IoU > 0,35**. IoU là diện tích phần giao chia cho diện tích phần hợp của hai khung.
 - Trộn vị trí cũ và mới: vật di chuyển nhiều thì theo nhanh (trọng số 0,8), di chuyển ít thì trộn chậm hơn cho đỡ rung (0,45).
@@ -470,9 +486,9 @@ Mô hình chạy trên từng ảnh riêng lẻ, nên khung hay rung, và thỉn
 | Sao không dùng Unity? | Xem bảng cuối mục 3: chỉ cần Android, và cần đưa ảnh camera của ARCore thẳng vào MediaPipe. |
 | Sao không lấy ảnh bằng CameraX? | Camera đang do ARCore giữ. Ảnh cho AI phải lấy từ chính phiên ARCore thì tọa độ của nó mới khớp với pose và hit-test. |
 | Sao 150 ms mới gửi một ảnh? | Bản thân AI đã mất khoảng 85–95 ms. Gửi dày hơn chỉ làm máy nóng và tốn pin, mà khung xanh cũng không mượt hơn bao nhiêu. |
-| Thẻ có bị trôi không? | Khi tracking tốt thì đứng yên, vì ARCore liên tục chỉnh pose của anchor. Khi thiếu sáng hoặc lia nhanh thì có thể lệch; app sẽ báo lý do. |
+| Thẻ có bị trôi không? | Khi tracking tốt thì đứng yên, vì thẻ được vẽ lại từ pose của anchor ở mỗi khung hình, không vẽ theo tọa độ màn hình. App chỉ neo khi tia trúng mặt phẳng thật và neo ở tâm đáy vật, nên đi vòng quanh thẻ vẫn ở dưới vật. Khi thiếu sáng hoặc lia nhanh thì có thể lệch vài cm, app báo lý do và giữ thẻ để hiện lại. |
 | Độ chính xác nhận diện bao nhiêu? | Trả lời bằng kết quả cổng 4 trong [NGHIEM_THU_DEMO_CUOI.md](NGHIEM_THU_DEMO_CUOI.md) (5 vật × 10 lần). Chưa đo thì nói rõ là chưa đo. |
-| Có test không? | Có 15 unit test cho phần logic không cần điện thoại. Phần chạy trên máy thật được kiểm bằng checklist. |
+| Có test không? | Có 23 unit test cho phần logic không cần điện thoại. Phần chạy trên máy thật được kiểm bằng checklist. |
 
 ---
 
@@ -480,13 +496,12 @@ Mô hình chạy trên từng ảnh riêng lẻ, nên khung hay rung, và thỉn
 
 | Thao tác | Trên màn hình | Câu nói, kèm phần code đứng sau |
 |---|---|---|
-| Mở app, lia chậm qua bàn | Dải sáng **TRACKING** rồi **MẶT PHẲNG**, có chữ "AR đang theo dõi · 1 mặt phẳng" | "ARCore đang dùng camera và cảm biến để biết điện thoại ở đâu, và vừa tìm ra mặt bàn." (`session.update`, `Plane`) |
+| Mở app, lia chậm qua bàn | Dải sáng **TRACKING** rồi **MẶT PHẲNG**, có chữ "AR đang theo dõi · đã thấy mặt bàn" | "ARCore đang dùng camera và cảm biến để biết điện thoại ở đâu, và vừa tìm ra mặt bàn." (`session.update`, `Plane`) |
 | Đưa cốc vào khung | Khung xanh `cup 87%`, dải sáng **NHẬN DIỆN** | "Mô hình AI chạy ngay trên máy, mỗi khoảng 150 ms nhìn một ảnh và khoanh vật nó nhận ra." (`FrameDetector`, MediaPipe) |
-| Chạm vào khung | Thẻ `cup /kʌp/ · cái cốc` xuất hiện trước cốc, dải sáng **ANCHOR** | "App bắn một tia từ chân cốc xuống mặt bàn, tìm điểm 3D rồi neo thẻ tại đó." (hit-test, `createAnchor`) |
+| Chạm vào khung | Thẻ `cup /kʌp/ · cái cốc` xuất hiện ở chân cốc, dải sáng **ANCHOR** | "App bắn tia từ chân cốc xuống mặt bàn, đo bề rộng cốc rồi neo thẻ ngay tâm đáy cốc." (hit-test, `createAnchor`) |
 | Đi nửa vòng bàn | Thẻ đứng yên trên bàn | "Mỗi khung hình app chiếu lại điểm neo lên màn hình, nên ngoài đời thẻ đứng yên." (`projectLabels`) |
 | Nhấc cốc đi chỗ khác | Thẻ vẫn ở chỗ cũ | "Thẻ gắn vào mặt bàn chứ không gắn vào cái cốc, đúng như slide 10." |
 | Chạm cốc ở chỗ mới | Thẻ dời sang chỗ mới | "Chạm lại thì app xóa anchor cũ và neo anchor mới; mỗi từ chỉ có một thẻ." |
-| Mở **ⓘ CHI TIẾT** | Thời gian AI, tiền xử lý, số kết quả mỗi giây, tuổi frame | "Đây là số đo thật của chính máy này, cũng là nguồn số liệu trên slide 19." |
 
 Nếu sau 30 giây demo vẫn không ổn (không ra mặt phẳng, phòng quá tối), chuyển sang video dự phòng theo cổng 7.
 
@@ -518,4 +533,4 @@ Không có ai ý kiến thì sang câu tiếp, đừng giảng thêm, để gi�
 | 9. App báo "Thiếu sáng" thì làm gì? | Bật đèn hoặc ra chỗ sáng hơn | Thiếu sáng làm ảnh nhiễu, mất điểm đặc trưng; thêm sáng là sửa đúng nguyên nhân | "Lia chậm lại cũng được?": lia chậm giúp khi app báo "chuyển động quá nhanh"; với thiếu sáng thì cần thêm ánh sáng |
 | 10. Nhận diện chạy ở đâu? | Ngay trên điện thoại, không cần mạng | Mô hình 4,6 MB nằm trong app, app không có quyền INTERNET | "ARCore có cần mạng không?": Google Play Services for AR phải cài sẵn trên máy; phần nhận diện của nhóm thì không gửi gì ra ngoài |
 
-Phần giải thích đầy đủ hơn của từng câu (vì sao từng phương án sai) nằm trong [QUIZ.md](../../seminar-slides/QUIZ.md) và trong ghi chú của slide 24.
+Phần giải thích đầy đủ hơn của từng câu (vì sao từng phương án sai) nằm trong [QUIZ.md](../../seminar-slides/QUIZ.md) và trong ghi chú của slide 23.

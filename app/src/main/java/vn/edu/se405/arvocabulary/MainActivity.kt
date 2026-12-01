@@ -64,7 +64,7 @@ class MainActivity : Activity(), Hud.Actions {
     private fun placeAt(word: String, box: Box) {
         selectedWord = word
         hud.setManual(false)
-        renderer.placeAtObject(word, box.placementPoints(dp(24f), hud.overlay.height.toFloat()))
+        renderer.placeAtObject(word, box.placement(dp(24f), hud.overlay.height.toFloat()))
     }
 
     // ── Hud.Actions ──────────────────────────────────────────

@@ -78,7 +78,7 @@ Script lưu CSV vào `docs/metrics/` và in ra trung vị, p95, nhiệt độ pi
 | Crash / treo | Không có | |
 | `results_per_s` trung vị | ≥ 4 | |
 | `frame_age_ms` p95 | ≤ 300 ms | |
-| `ai_ms` / `prep_ms` trung vị | Ghi lại để đưa lên slide 19 | |
+| `ai_ms` / `prep_ms` trung vị | Ghi lại để trả lời khi được hỏi | |
 | Nhiệt độ pin đầu → cuối | Ghi lại; nếu > 45 °C thì demo khi máy không cắm sạc | |
 | Mẫu `tracking=false` | Ghi lại tỉ lệ | |
 
@@ -98,7 +98,7 @@ Các ngưỡng trên là đề xuất nội bộ của nhóm, không phải chu�
 | Việc | Kết quả |
 |---|---|
 | Video 60–90 giây quay đúng kịch bản cổng 2 (`adb shell screenrecord`) | |
-| 2–3 ảnh chụp màn hình đúng kịch bản (thay ảnh trên slide 22 nếu đẹp hơn) | |
+| 2–3 ảnh chụp màn hình đúng kịch bản (thay ảnh trên slide 21 nếu đẹp hơn) | |
 | Video và ảnh lưu trên laptop trình chiếu, mở thử được | |
 
 ---

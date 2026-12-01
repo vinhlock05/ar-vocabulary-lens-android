@@ -1,4 +1,13 @@
-# Trạng thái — cập nhật 28/11/2026
+# Trạng thái — cập nhật 02/12/2026
+
+## Sửa đặt thẻ — 02/12/2026
+
+- **Thử lại 1,5 giây** thay vì chỉ thử một khung hình khi chạm khung; trong lúc chờ báo "Đang tìm mặt bàn dưới vật".
+- **Lề 10 cm** quanh vùng bàn đã quét: chỗ ngay dưới vật thường được quét sau cùng.
+- **Neo ở tâm đáy vật:** đo bề rộng vật bằng 2 tia ở mép dưới, dời điểm mép trước vào trong nửa bề rộng (tối đa 10 cm), để đi vòng quanh thẻ vẫn ở dưới vật.
+- Dòng trạng thái không còn đếm mặt phẳng ("đã thấy mặt bàn"); bỏ qua plane đã bị gộp (subsumed) khi đếm và khi hit-test.
+- Mất tracking: thẻ tạm ẩn, thanh trạng thái báo "thẻ vẫn được giữ"; anchor `STOPPED` bị xóa kèm thông báo.
+- `build.ps1`: build + 23/23 unit test + lint đạt; đã cài lên máy `2511FPC34G`; người dùng thử trên máy và xác nhận ổn (02/12).
 
 ## Bản v2 cho seminar — 28/11/2026
 

@@ -37,8 +37,8 @@ Màu trên màn hình mang nghĩa giống trên slide: **xanh mint** là những
    - xoay ảnh cho thẳng đứng;
    - gọi `detectAsync`. MediaPipe trả kết quả về `resultListener`.
 4. Khung nhận diện (tọa độ trong ảnh đã xoay) được đổi về tọa độ màn hình bằng `ImageMapping.box`, làm mượt bằng `DetectionStabilizer`, rồi đóng gói thành `DetectionBatch` gửi lên luồng UI.
-5. **`DetectionOverlay`** vẽ khung xanh. Khi người dùng chạm vào một khung, `MainActivity.placeAt` tính các điểm cần thử bằng `Box.placementPoints`: ngay dưới khung trước, sát mép dưới khung sau. Các điểm này được gửi xuống renderer bằng `placeAtObject`.
-6. Ở frame tiếp theo, renderer chạy **hit-test** tại từng điểm. Gặp mặt phẳng ngang hợp lệ đầu tiên thì gọi `hitResult.createAnchor()`.
+5. **`DetectionOverlay`** vẽ khung xanh. Khi người dùng chạm vào một khung, `MainActivity.placeAt` tính các điểm cần thử bằng `Box.placement`: mép dưới khung trước, rồi mặt bàn trước khung, điểm hơi lùi vào trong và hai bên; kèm 2 điểm đo bề rộng vật. Các điểm này được gửi xuống renderer bằng `placeAtObject`.
+6. Renderer chạy **hit-test** tại từng điểm ở mỗi khung hình, thử lại tối đa 1,5 giây. Gặp mặt phẳng ngang hợp lệ (trong vùng đã quét, hoặc lố ra ≤ 10 cm) thì đo bề rộng vật và tạo anchor ở tâm đáy vật (`anchorUnderObject`), đo không được thì `hitResult.createAnchor()` tại mép trước.
 7. Mỗi khoảng 33 ms, renderer chiếu vị trí các anchor ra màn hình (`projectLabels`) và gửi `SceneState` lên UI. `Hud.showScene` vẽ lại thẻ, dải 4 bước và gợi ý bước tiếp theo.
 
 ## 3. Thứ tự đọc file
@@ -50,11 +50,11 @@ Màu trên màn hình mang nghĩa giống trên slide: **xanh mint** là những
 | 3 | `CameraBackground.kt` | Vẽ ảnh camera bằng OpenGL ES 2.0 (texture `GL_TEXTURE_EXTERNAL_OES`) | `create`, `draw` | — |
 | 4 | `FrameDetector.kt` | Luồng AI: chuyển ảnh, chạy MediaPipe, bỏ kết quả cũ | `submit`, `reserve`, `setActive`, `yuvToBitmap` | 19 |
 | 5 | `YuvConverter.kt` | Đổi YUV_420_888 sang ARGB trên mảng | `yuv420ToArgb` | 19 |
-| 6 | `Geometry.kt` | Kiểu dữ liệu chung, đổi tọa độ ảnh sang màn hình, làm mượt khung, điểm đặt thẻ | `ImageMapping.point`, `DetectionStabilizer.update`, `Box.placementPoints` | 09 |
+| 6 | `Geometry.kt` | Kiểu dữ liệu chung, đổi tọa độ ảnh sang màn hình, làm mượt khung, điểm đặt thẻ | `ImageMapping.point`, `DetectionStabilizer.update`, `Box.placement`, `footprintCenter` | 09 |
 | 7 | `DetectionOverlay.kt` | Vẽ lớp phủ (góc ngắm, khung, thẻ), nhận thao tác chạm | `drawDetection`, `drawCard`, `onTouchEvent` | 10, 20 |
 | 8 | `Hud.kt`, `Pipeline.kt`, `PipelineStrip.kt`, `Theme.kt` | Giao diện trình chiếu, dải 4 bước, câu gợi ý | `Hud.showScene`, `pipelineState`, `nextStepHint` | 06, 20 |
 | 9 | `Vocabulary.kt`, `TrackingHint.kt` | Từ điển 5 từ, câu báo lỗi tracking tiếng Việt | `vocabularyFor`, `trackingHint` | 18 |
-| 10 | `app/src/test/...` | 15 unit test | Đọc test để biết từng hàm *phải* làm gì | — |
+| 10 | `app/src/test/...` | 23 unit test | Đọc test để biết từng hàm *phải* làm gì | — |
 
 ## 4. Thư viện và khái niệm
 
@@ -66,7 +66,7 @@ Màu trên màn hình mang nghĩa giống trên slide: **xanh mint** là những
 | `Session`, `Config` | `createSession` | Phiên AR. Cấu hình: tìm mặt phẳng **ngang**, lấy nét tự động, `LATEST_CAMERA_IMAGE` (`update()` trả ngay ảnh mới nhất, không chờ) |
 | `Frame` | `onDrawFrame` | Ảnh chụp trạng thái tại một thời điểm: ảnh camera, pose camera, plane |
 | `Camera.trackingState`, `trackingFailureReason` | `onDrawFrame`, `trackingHint` | ARCore có đang biết vị trí điện thoại không, và nếu không thì vì sao (thiếu sáng, lia nhanh, cảnh trơn…) |
-| `Plane` (`HORIZONTAL_UPWARD_FACING`), `isPoseInPolygon` | `planeHit` | Mặt phẳng ngang hướng lên (mặt bàn, sàn); điểm chạm phải nằm trong đa giác plane |
+| `Plane` (`HORIZONTAL_UPWARD_FACING`), `isPoseInPolygon` | `planeHit` | Mặt phẳng ngang hướng lên (mặt bàn, sàn); điểm phải nằm trong đa giác plane, hoặc lố ra tối đa 10 cm |
 | `frame.hitTest(x, y)` → `HitResult` | `planeHit` | Bắn tia từ camera qua điểm (x, y) trên màn hình, trả các giao điểm |
 | `Anchor` | `createAnchor`, `detach` | Một pose được ARCore giữ cố định trong không gian và chỉnh lại khi hiểu cảnh tốt hơn |
 | `camera.getViewMatrix` / `getProjectionMatrix` | `projectLabels` | Chiếu điểm 3D của anchor ra tọa độ 2D trên màn hình |
